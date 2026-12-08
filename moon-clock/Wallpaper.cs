@@ -38,12 +38,24 @@ namespace NightfallMoonClock
         [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
 
-        // The window behind the desktop icons that Windows draws the wallpaper into.
-        public static IntPtr FindWallpaperHost()
+        [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr hWnd, uint key, byte alpha, uint flags);
+
+        // Where the live wallpaper goes. Windows has two layouts:
+        //  classic (Windows 10, Windows 11 before 24H2): a hidden top-level WorkerW sits behind the window holding the
+        //    icons (SHELLDLL_DefView); our window becomes its child.
+        //  raised (Windows 11 24H2 and later): the icons and Windows' own wallpaper (a WorkerW) are both children of
+        //    Progman; our window becomes a layered child of Progman, just below the icons and above that WorkerW.
+        public class DesktopLayout { public IntPtr Host, Icons, Wallpaper; public bool Raised; }
+
+        public static DesktopLayout FindLayout()
         {
+            DesktopLayout lay = new DesktopLayout();
             IntPtr progman = FindWindow("Progman", null);
+            if (progman == IntPtr.Zero) return lay;
             IntPtr res;
-            SendMessageTimeout(progman, 0x052C, IntPtr.Zero, IntPtr.Zero, 0, 1000, out res);   // asks Explorer to create it if needed
+            SendMessageTimeout(progman, 0x052C, IntPtr.Zero, IntPtr.Zero, 0, 1000, out res);   // asks Explorer to create the layer behind the icons (as always)
+            bool newShell = WindowsBuild() >= 26100;   // Windows 11 24H2 and later
+            if (newShell) SendMessageTimeout(progman, 0x052C, new IntPtr(0xD), new IntPtr(1), 0, 1000, out res);
             IntPtr worker = IntPtr.Zero;
             EnumWindows(delegate(IntPtr top, IntPtr l)
             {
@@ -51,7 +63,31 @@ namespace NightfallMoonClock
                     worker = FindWindowEx(IntPtr.Zero, top, "WorkerW", null);
                 return true;
             }, IntPtr.Zero);
-            return worker != IntPtr.Zero ? worker : progman;
+            IntPtr iconsInProgman = FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+            if (worker != IntPtr.Zero && iconsInProgman == IntPtr.Zero) { lay.Host = worker; return lay; }   // classic
+            if (newShell && iconsInProgman != IntPtr.Zero)
+            {
+                lay.Raised = true; lay.Host = progman; lay.Icons = iconsInProgman;
+                lay.Wallpaper = FindWindowEx(progman, IntPtr.Zero, "WorkerW", null);
+                return lay;
+            }
+            lay.Host = worker != IntPtr.Zero ? worker : progman;   // anything else: the old behaviour
+            return lay;
+        }
+
+        public static IntPtr FindWallpaperHost() { return FindLayout().Host; }
+
+        static int WindowsBuild()
+        {
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    int build; if (k != null && int.TryParse(Convert.ToString(k.GetValue("CurrentBuildNumber")), out build)) return build;
+                }
+            }
+            catch { }
+            return 0;
         }
     }
 
@@ -143,18 +179,36 @@ namespace NightfallMoonClock
             get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80 | 0x08000000; return cp; }   // tool window, never activates
         }
 
-        public void Attach(IntPtr host)
+        WallpaperNative.DesktopLayout layout;
+        public void Attach(WallpaperNative.DesktopLayout lay)
         {
-            HostHandle = host;
+            layout = lay; HostHandle = lay.Host;
             IntPtr created = Handle;   // creates the window without showing it
-            const int GWL_STYLE = -16, WS_CHILD = 0x40000000;
+            const int GWL_STYLE = -16, GWL_EXSTYLE = -20, WS_CHILD = 0x40000000, WS_EX_LAYERED = 0x80000;
             int style = WallpaperNative.GetWindowLong(Handle, GWL_STYLE);
             WallpaperNative.SetWindowLong(Handle, GWL_STYLE, (style & ~unchecked((int)0x80000000)) | WS_CHILD);
-            WallpaperNative.SetParent(Handle, host);
+            if (lay.Raised)   // 24H2: a child of the desktop must be layered to be drawn at all
+            {
+                WallpaperNative.SetWindowLong(Handle, GWL_EXSTYLE, WallpaperNative.GetWindowLong(Handle, GWL_EXSTYLE) | WS_EX_LAYERED);
+                WallpaperNative.SetLayeredWindowAttributes(Handle, 0, 255, 0x2);
+            }
+            WallpaperNative.SetParent(Handle, lay.Host);
             Rectangle vs = SystemInformation.VirtualScreen;   // the host spans every monitor, starting at the virtual-screen origin
-            WallpaperNative.SetWindowPos(Handle, IntPtr.Zero, screen.X - vs.X, screen.Y - vs.Y, screen.Width, screen.Height, 0x0010 | 0x0040);
+            if (lay.Raised) WallpaperNative.SetWindowPos(Handle, lay.Icons, screen.X - vs.X, screen.Y - vs.Y, screen.Width, screen.Height, 0x0010 | 0x0040);   // right below the icons
+            else WallpaperNative.SetWindowPos(Handle, IntPtr.Zero, screen.X - vs.X, screen.Y - vs.Y, screen.Width, screen.Height, 0x0010 | 0x0040);
+            KeepOrder();
             Show();   // only now, already behind the desktop icons
             frame.Start();
+        }
+
+        // 24H2: keep the icons on top, our scene in the middle, and Windows' own wallpaper underneath
+        // (Explorer can reshuffle these, for example after the wallpaper picture changes)
+        void KeepOrder()
+        {
+            if (layout == null || !layout.Raised) return;
+            const uint NOMOVE_NOSIZE_NOACTIVATE = 0x0002 | 0x0001 | 0x0010;
+            if (layout.Wallpaper != IntPtr.Zero && WallpaperNative.IsWindow(layout.Wallpaper)) WallpaperNative.SetWindowPos(layout.Wallpaper, new IntPtr(1), 0, 0, 0, 0, NOMOVE_NOSIZE_NOACTIVATE);   // HWND_BOTTOM
+            if (layout.Icons != IntPtr.Zero && WallpaperNative.IsWindow(layout.Icons)) WallpaperNative.SetWindowPos(Handle, layout.Icons, 0, 0, 0, 0, NOMOVE_NOSIZE_NOACTIVATE);
         }
 
         void Tick()
@@ -163,7 +217,8 @@ namespace NightfallMoonClock
             if (t - lastCheck > 1000)
             {
                 lastCheck = t;
-                if (!WallpaperNative.IsWindow(HostHandle)) { LiveWallpaper.Rebuild(); return; }   // Explorer restarted
+                if (!WallpaperNative.IsWindow(HostHandle) || (layout != null && layout.Raised && !WallpaperNative.IsWindow(layout.Icons))) { LiveWallpaper.Rebuild(); return; }   // Explorer restarted
+                KeepOrder();
                 scene.SetDawn(SunClock.DawnAmount(settings, DateTime.Now));
                 if (DateTime.Now - lastSkyCheck > TimeSpan.FromMinutes(1))
                 {
@@ -206,6 +261,7 @@ namespace NightfallMoonClock
             WallpaperNative.GetClassName(WallpaperNative.WindowFromPoint(p), sb, 64);
             return sb.ToString() == "SysListView32";
         }
+        public static bool IconUnder(Point p) { try { return IsIconAt(p); } catch { return false; } }
         static bool IsIconAt(Point p)
         {
             try { AutomationElement el = AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y)); return el != null && el.Current.ControlType == ControlType.ListItem; }
@@ -354,8 +410,8 @@ namespace NightfallMoonClock
             Stop(false);
             if (current == null || !current.WallpaperOn) { DesktopClicks.Stop(); if (had) RestoreDesktop(); return; }
             string key = SceneData.Resolve(CurrentKey(current), current);   // the same Cozy Room view on every monitor
-            IntPtr host = WallpaperNative.FindWallpaperHost();
-            if (host == IntPtr.Zero) return;
+            WallpaperNative.DesktopLayout layout = WallpaperNative.FindLayout();
+            if (layout.Host == IntPtr.Zero) return;
             int screenIndex = 0;
             foreach (Screen sc in Screen.AllScreens)
             {
@@ -371,7 +427,7 @@ namespace NightfallMoonClock
                 SceneData data = SceneData.Load(k, current);   // each monitor gets its own copy
                 if (data == null) continue;
                 WallpaperForm f = new WallpaperForm(current, sc, data);
-                f.Attach(host);
+                f.Attach(layout);
                 forms.Add(f);
             }
             builtDay = DateTime.Now.ToString("yyyyMMdd");

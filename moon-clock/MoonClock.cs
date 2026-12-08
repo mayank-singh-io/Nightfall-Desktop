@@ -25,6 +25,9 @@ namespace NightfallMoonClock
         static void Main(string[] args)
         {
             // started by Windows at sign-in: either our --startup flag, or (for older startup entries) the PC has only just booted
+            // "MoonClock.exe --snow on|off|toggle" controls the snow in the copy that's already running
+            int si = Array.IndexOf(args, "--snow");
+            if (si >= 0) { SnowControl.Send(si + 1 < args.Length ? args[si + 1].ToLowerInvariant() : "toggle"); return; }
             LaunchedAtSignIn = Array.IndexOf(args, "--startup") >= 0 || (Environment.TickCount & int.MaxValue) < 4 * 60 * 1000;
             bool isNew;
             using (Mutex mutex = new Mutex(true, "NightfallMoonClock_SingleInstance", out isNew))
@@ -32,8 +35,8 @@ namespace NightfallMoonClock
                 if (!isNew) return;
                 Native.SetProcessDPIAware();
                 Application.EnableVisualStyles();
-                AppDomain.CurrentDomain.UnhandledException += delegate { DesktopIcons.Show(); };
-                Application.ThreadException += delegate { DesktopIcons.Show(); };
+                AppDomain.CurrentDomain.UnhandledException += delegate (object o, UnhandledExceptionEventArgs ea) { DesktopIcons.Show(); Exception ex = ea.ExceptionObject as Exception; if (ex != null) SnowLog.Write(ex); };
+                Application.ThreadException += delegate (object o, System.Threading.ThreadExceptionEventArgs ea) { DesktopIcons.Show(); SnowLog.Write(ea.Exception); };   // written down in snow-errors.txt, so it can be found
                 SystemEvents.SessionEnding += delegate { DesktopIcons.Show(); };
                 if (LaunchedAtSignIn && Settings.Load().GentleStart) GentleStart.Play();
                 if (ClockWindow.IsStartup()) ClockWindow.SetStartup(true);   // refresh the startup entry so it carries --startup
@@ -78,6 +81,23 @@ namespace NightfallMoonClock
         public bool FestDiwali = true, FestHoli = true, FestNewYear = true, FestBirthday = true, PlayMusicGlow = true;
         public int BirthMonth = 0, BirthDay = 1;
         public string WallMonitors = "different";
+        // desktop snow
+        public int SnowAmount = 50, SnowSize = 50, SnowSpeed = 50, SnowWind = 0, SnowRain = 0, VehicleSize = 60, SoundVolume = 40;
+        public bool SnowOnWindows = true, SnowPile = true, SnowShovel = true, SnowVehicle = true, LightsTop = true, LightsBottom = true;
+        public bool SoundsOn = false, SoundHush = true, SoundHum = true, SoundChime = true, SoundCrunch = true, SnowPauseBattery = true, SnowPauseFullscreen = true;
+        public string CursorEffect = "none", LightsCable = "dark", LightsDesign = "bulbs";
+        public bool SnowBalls = true, SnowFling = true, SnowBlizzard = true, CharSnowman = true, CharFox = true, CharDeer = true, CharPenguin = true;
+        public string CharWhen = "sometimes", SnowBattery = "pause", YetiWhen = "sometimes";
+        public bool WinSnowmen = true, Yeti = true; public int WinSnowmenMax = 3;
+        public bool SnowBuild = true, Icicles = true, FrostWin = true, FrostScreen = true, Advent = true, RainAuto = true, RainDrops = true, RainScreen = true, FirefliesAuto = true;
+        public string AdventOpened = "";
+        public string ArtStyle = "cute", RoarMode = "real", AimKey = "alt", CastlePace = "quick", CannonSpots = "";
+        public bool PenguinFish = true, TdAuto = true, CannonYeti = true, Castles = true, BattleAuto = true;
+        public int CharSize = 60; public string BattleLayout = "", SnowWorks = "", ArmySlots = "";
+        public bool TourDone = false, SnowEco = true, SummonKeys = true, CaptureFlag = true, BattleMedics = true, PowerUps = true, Rides = true, Heroes = true, Bosses = true, SoundBattle = false, RuneSummon = true; public int SnowFps = 15, MaxCannons = 2, MaxCatapults = 1, SoldiersPerSide = 4; public string HeroXP = "0,0";
+        public bool Camps = true, Ginger = true, Dragon = true, Campfire = true, Forts = true, RollBall = true, SoundCrackle = true;
+        public int LightsOpacity = 100;
+        public string VehicleStyle = "night", VehicleWhen = "deep", LightsPattern = "twinkle", LightsColours = "classic", SnowHotkeyMods = "ctrl+alt", SnowHotkeyKey = "S";
         public bool PlayFireflies = true, PlayStars = true, PlayCat = true, PlayWater = true, PlayGrassSnow = true, PlayBirds = true, PlayLamps = true;
         public bool PlayMeteorHold = true, PlayMoon = true, PlayTrain = true, PlayCatMug = true, PlayCatch = true, PlayDraw = true, PlayWeather = true, PlaySurprises = true;
         public float TrainGap() { return TrainEvery == "loop" ? 0 : TrainEvery == "ten" ? 600 : 180; }
@@ -93,7 +113,7 @@ namespace NightfallMoonClock
         }
         static string FilePath { get { return Path.Combine(Folder, "settings.ini"); } }
 
-        static bool B(Dictionary<string, string> d, string k, bool def) { string v; return d.TryGetValue(k, out v) ? v == "true" : def; }
+        static bool B(Dictionary<string, string> d, string k, bool def) { string v; if (!d.TryGetValue(k, out v)) return def; v = (v ?? "").Trim().ToLowerInvariant(); return v == "true" ? true : v == "false" ? false : def; }   // anything unreadable keeps the default
         static int I(Dictionary<string, string> d, string k, int def) { string v; int n; return d.TryGetValue(k, out v) && int.TryParse(v, out n) ? n : def; }
         static double D(Dictionary<string, string> d, string k)
         {
@@ -102,6 +122,7 @@ namespace NightfallMoonClock
         }
         static string S(Dictionary<string, string> d, string k, string def) { string v; return d.TryGetValue(k, out v) && v.Length > 0 ? v : def; }
 
+        static bool SafeKey(string k) { if (string.IsNullOrEmpty(k) || k.Length > 40) return false; foreach (char c in k) if (!(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-')) return false; return true; }   // scene names: letters, digits and dashes
         public static Settings Load()
         {
             Settings s = new Settings();
@@ -139,6 +160,77 @@ namespace NightfallMoonClock
                 if (d.TryGetValue("BirthMonth", out v2) && int.TryParse(v2, out bm) && bm >= 0 && bm <= 12) s.BirthMonth = bm;
                 if (d.TryGetValue("BirthDay", out v2) && int.TryParse(v2, out bd) && bd >= 1 && bd <= 31) s.BirthDay = bd;
                 s.WallMonitors = S(d, "WallMonitors", s.WallMonitors);
+                s.SnowBalls = B(d, "SnowBalls", s.SnowBalls);
+                s.SnowFling = B(d, "SnowFling", s.SnowFling);
+                s.SnowBlizzard = B(d, "SnowBlizzard", s.SnowBlizzard);
+                s.CharSnowman = B(d, "CharSnowman", s.CharSnowman);
+                s.CharFox = B(d, "CharFox", s.CharFox);
+                s.CharDeer = B(d, "CharDeer", s.CharDeer);
+                s.CharPenguin = B(d, "CharPenguin", s.CharPenguin);
+                s.SnowBuild = B(d, "SnowBuild", s.SnowBuild);
+                s.Icicles = B(d, "Icicles", s.Icicles);
+                s.FrostWin = B(d, "FrostWin", s.FrostWin);
+                s.FrostScreen = B(d, "FrostScreen", s.FrostScreen);
+                s.Advent = B(d, "Advent", s.Advent);
+                s.RainAuto = B(d, "RainAuto", s.RainAuto);
+                s.RainDrops = B(d, "RainDrops", s.RainDrops);
+                s.RainScreen = B(d, "RainScreen", s.RainScreen);
+                s.FirefliesAuto = B(d, "FirefliesAuto", s.FirefliesAuto);
+                s.AdventOpened = S(d, "AdventOpened", s.AdventOpened);
+                s.SnowWorks = S(d, "SnowWorks", s.SnowWorks); s.ArmySlots = S(d, "ArmySlots", s.ArmySlots);
+                { string fv; int fn; if (d.TryGetValue("SnowFps", out fv) && int.TryParse(fv, out fn)) s.SnowFps = fn >= 20 ? 20 : fn >= 15 ? 15 : 10; }
+                s.TourDone = B(d, "TourDone", s.TourDone); s.CaptureFlag = B(d, "CaptureFlag", s.CaptureFlag); s.PowerUps = B(d, "PowerUps", s.PowerUps); s.Rides = B(d, "Rides", s.Rides); s.Heroes = B(d, "Heroes", s.Heroes); s.Bosses = B(d, "Bosses", s.Bosses); s.SoundBattle = B(d, "SoundBattle", s.SoundBattle); s.RuneSummon = B(d, "RuneSummon", s.RuneSummon);
+                { string v; int n; if (d.TryGetValue("MaxCannons", out v) && int.TryParse(v, out n)) s.MaxCannons = Math.Max(0, Math.Min(4, n)); if (d.TryGetValue("MaxCatapults", out v) && int.TryParse(v, out n)) s.MaxCatapults = Math.Max(0, Math.Min(2, n)); if (d.TryGetValue("SoldiersPerSide", out v) && int.TryParse(v, out n)) s.SoldiersPerSide = Math.Max(2, Math.Min(8, n)); } s.HeroXP = S(d, "HeroXP", s.HeroXP); s.BattleMedics = B(d, "BattleMedics", s.BattleMedics); s.SnowEco = B(d, "SnowEco", s.SnowEco); s.SummonKeys = B(d, "SummonKeys", s.SummonKeys);
+                s.BattleAuto = B(d, "BattleAuto", s.BattleAuto); s.BattleLayout = S(d, "BattleLayout", s.BattleLayout);
+                { string cv; int cn; if (d.TryGetValue("CharSize", out cv) && int.TryParse(cv, out cn)) s.CharSize = Math.Max(0, Math.Min(100, cn)); }
+                s.CastlePace = S(d, "CastlePace", s.CastlePace); s.CannonSpots = S(d, "CannonSpots", s.CannonSpots);
+                s.PenguinFish = B(d, "PenguinFish", s.PenguinFish);
+                s.TdAuto = B(d, "TdAuto", s.TdAuto);
+                s.CannonYeti = B(d, "CannonYeti", s.CannonYeti);
+                s.Castles = B(d, "Castles", s.Castles);
+                s.ArtStyle = S(d, "ArtStyle", s.ArtStyle); s.RoarMode = S(d, "RoarMode", s.RoarMode); s.AimKey = S(d, "AimKey", s.AimKey);
+                s.Camps = B(d, "Camps", s.Camps);
+                s.Ginger = B(d, "Ginger", s.Ginger);
+                s.Dragon = B(d, "Dragon", s.Dragon);
+                s.Campfire = B(d, "Campfire", s.Campfire);
+                s.Forts = B(d, "Forts", s.Forts);
+                s.RollBall = B(d, "RollBall", s.RollBall);
+                s.SoundCrackle = B(d, "SoundCrackle", s.SoundCrackle);
+
+                s.WinSnowmen = B(d, "WinSnowmen", s.WinSnowmen); s.Yeti = B(d, "Yeti", s.Yeti); s.YetiWhen = S(d, "YetiWhen", s.YetiWhen);
+                { string wv; int wn; if (d.TryGetValue("WinSnowmenMax", out wv) && int.TryParse(wv, out wn)) s.WinSnowmenMax = Math.Max(1, Math.Min(6, wn)); }
+                s.CharWhen = S(d, "CharWhen", s.CharWhen); s.SnowBattery = S(d, "SnowBattery", s.SnowPauseBattery ? "pause" : "normal");
+                s.CursorEffect = S(d, "CursorEffect", s.CursorEffect); s.LightsCable = S(d, "LightsCable", s.LightsCable); s.LightsDesign = S(d, "LightsDesign", s.LightsDesign);
+                { string ov; int oi; if (d.TryGetValue("LightsOpacity", out ov) && int.TryParse(ov, out oi)) s.LightsOpacity = Math.Max(10, Math.Min(100, oi)); }
+                { int iv; string sv;
+                  if (d.TryGetValue("SnowAmount", out sv) && int.TryParse(sv, out iv)) s.SnowAmount = Math.Max(0, Math.Min(100, iv));
+                  if (d.TryGetValue("SnowSize", out sv) && int.TryParse(sv, out iv)) s.SnowSize = Math.Max(0, Math.Min(100, iv));
+                  if (d.TryGetValue("SnowSpeed", out sv) && int.TryParse(sv, out iv)) s.SnowSpeed = Math.Max(0, Math.Min(100, iv));
+                  if (d.TryGetValue("SnowWind", out sv) && int.TryParse(sv, out iv)) s.SnowWind = Math.Max(-100, Math.Min(100, iv));
+                  if (d.TryGetValue("SnowRain", out sv) && int.TryParse(sv, out iv)) s.SnowRain = Math.Max(0, Math.Min(100, iv));
+                  if (d.TryGetValue("VehicleSize", out sv) && int.TryParse(sv, out iv)) s.VehicleSize = Math.Max(0, Math.Min(100, iv));
+                  if (d.TryGetValue("SoundVolume", out sv) && int.TryParse(sv, out iv)) s.SoundVolume = Math.Max(0, Math.Min(100, iv));
+                }
+                s.SnowOnWindows = B(d, "SnowOnWindows", s.SnowOnWindows);
+                s.SnowPile = B(d, "SnowPile", s.SnowPile);
+                s.SnowShovel = B(d, "SnowShovel", s.SnowShovel);
+                s.SnowVehicle = B(d, "SnowVehicle", s.SnowVehicle);
+                s.LightsTop = B(d, "LightsTop", s.LightsTop);
+                s.LightsBottom = B(d, "LightsBottom", s.LightsBottom);
+                s.SoundsOn = B(d, "SoundsOn", s.SoundsOn);
+                s.SoundHush = B(d, "SoundHush", s.SoundHush);
+                s.SoundHum = B(d, "SoundHum", s.SoundHum);
+                s.SoundChime = B(d, "SoundChime", s.SoundChime);
+                s.SoundCrunch = B(d, "SoundCrunch", s.SoundCrunch);
+                s.SnowPauseBattery = B(d, "SnowPauseBattery", s.SnowPauseBattery);
+                s.SnowPauseFullscreen = B(d, "SnowPauseFullscreen", s.SnowPauseFullscreen);
+                s.VehicleStyle = S(d, "VehicleStyle", s.VehicleStyle);
+                s.VehicleWhen = S(d, "VehicleWhen", s.VehicleWhen);
+                s.LightsPattern = S(d, "LightsPattern", s.LightsPattern);
+                s.LightsColours = S(d, "LightsColours", s.LightsColours);
+                s.SnowHotkeyMods = S(d, "SnowHotkeyMods", s.SnowHotkeyMods);
+                s.SnowHotkeyKey = S(d, "SnowHotkeyKey", s.SnowHotkeyKey);
+
                 s.SceneWeather = B(d, "SceneWeather", s.SceneWeather); s.RealMoon = B(d, "RealMoon", s.RealMoon); s.GentleStart = B(d, "GentleStart", s.GentleStart);
                 s.PlayHover = S(d, "PlayHover", s.PlayHover); s.TrailStyle = S(d, "TrailStyle", s.TrailStyle); s.TrailLength = S(d, "TrailLength", s.TrailLength);
                 s.PlayFireflies = B(d, "PlayFireflies", s.PlayFireflies);
@@ -163,6 +255,11 @@ namespace NightfallMoonClock
                 s.Lat = D(d, "Lat"); s.Lon = D(d, "Lon");
             }
             catch { }
+            // damaged values fall back to sensible ones (an unknown art style would make every character invisible)
+            if (s.ArtStyle != "cute" && s.ArtStyle != "soft" && s.ArtStyle != "pixel") s.ArtStyle = "cute";
+            if (s.RoarMode != "real" && s.RoarMode != "look") s.RoarMode = "real";
+            if (!SafeKey(s.Scene)) s.Scene = "sky";
+            if (!SafeKey(s.WallScene)) s.WallScene = "aurora";
             return s;
         }
 
@@ -187,7 +284,7 @@ namespace NightfallMoonClock
                     "AlignRight=" + Bool(AlignRight),
                     "WallpaperOn=" + Bool(WallpaperOn), "WallScene=" + WallScene, "WallMode=" + WallMode,
                     "WallPauseOnBattery=" + Bool(WallPauseOnBattery), "WallPauseSaver=" + Bool(WallPauseSaver), "WallPauseBelow=" + WallPauseBelow,
-                    "FestDiwali=" + Bool(FestDiwali), "FestHoli=" + Bool(FestHoli), "FestNewYear=" + Bool(FestNewYear), "FestBirthday=" + Bool(FestBirthday), "PlayMusicGlow=" + Bool(PlayMusicGlow), "BirthMonth=" + BirthMonth, "BirthDay=" + BirthDay, "WallMonitors=" + WallMonitors, "SceneWeather=" + Bool(SceneWeather), "RealMoon=" + Bool(RealMoon), "GentleStart=" + Bool(GentleStart), "PlayHover=" + PlayHover, "TrailStyle=" + TrailStyle, "TrailLength=" + TrailLength, "PlayFireflies=" + Bool(PlayFireflies), "PlayStars=" + Bool(PlayStars), "PlayCat=" + Bool(PlayCat), "PlayWater=" + Bool(PlayWater), "PlayGrassSnow=" + Bool(PlayGrassSnow), "PlayBirds=" + Bool(PlayBirds), "PlayLamps=" + Bool(PlayLamps), "PlayMeteorHold=" + Bool(PlayMeteorHold), "PlayMoon=" + Bool(PlayMoon), "PlayTrain=" + Bool(PlayTrain), "PlayCatMug=" + Bool(PlayCatMug), "PlayCatch=" + Bool(PlayCatch), "PlayDraw=" + Bool(PlayDraw), "PlayWeather=" + Bool(PlayWeather), "PlaySurprises=" + Bool(PlaySurprises),
+                    "FestDiwali=" + Bool(FestDiwali), "FestHoli=" + Bool(FestHoli), "FestNewYear=" + Bool(FestNewYear), "FestBirthday=" + Bool(FestBirthday), "PlayMusicGlow=" + Bool(PlayMusicGlow), "BirthMonth=" + BirthMonth, "BirthDay=" + BirthDay, "WallMonitors=" + WallMonitors, "SnowBalls=" + Bool(SnowBalls), "SnowFling=" + Bool(SnowFling), "SnowBlizzard=" + Bool(SnowBlizzard), "CharSnowman=" + Bool(CharSnowman), "CharFox=" + Bool(CharFox), "CharDeer=" + Bool(CharDeer), "CharPenguin=" + Bool(CharPenguin), "SnowBuild=" + Bool(SnowBuild), "Icicles=" + Bool(Icicles), "FrostWin=" + Bool(FrostWin), "FrostScreen=" + Bool(FrostScreen), "Advent=" + Bool(Advent), "RainAuto=" + Bool(RainAuto), "RainDrops=" + Bool(RainDrops), "RainScreen=" + Bool(RainScreen), "FirefliesAuto=" + Bool(FirefliesAuto), "AdventOpened=" + AdventOpened, "SnowWorks=" + SnowWorks, "ArmySlots=" + ArmySlots, "TourDone=" + Bool(TourDone), "CaptureFlag=" + Bool(CaptureFlag), "PowerUps=" + Bool(PowerUps), "Rides=" + Bool(Rides), "Heroes=" + Bool(Heroes), "Bosses=" + Bool(Bosses), "SoundBattle=" + Bool(SoundBattle), "RuneSummon=" + Bool(RuneSummon), "MaxCannons=" + MaxCannons, "MaxCatapults=" + MaxCatapults, "SoldiersPerSide=" + SoldiersPerSide, "HeroXP=" + HeroXP, "BattleMedics=" + Bool(BattleMedics), "SnowFps=" + SnowFps, "SnowEco=" + Bool(SnowEco), "SummonKeys=" + Bool(SummonKeys), "BattleAuto=" + Bool(BattleAuto), "BattleLayout=" + BattleLayout, "CharSize=" + CharSize, "CastlePace=" + CastlePace, "CannonSpots=" + CannonSpots, "PenguinFish=" + Bool(PenguinFish), "TdAuto=" + Bool(TdAuto), "CannonYeti=" + Bool(CannonYeti), "Castles=" + Bool(Castles), "ArtStyle=" + ArtStyle, "RoarMode=" + RoarMode, "AimKey=" + AimKey, "Camps=" + Bool(Camps), "Ginger=" + Bool(Ginger), "Dragon=" + Bool(Dragon), "Campfire=" + Bool(Campfire), "Forts=" + Bool(Forts), "RollBall=" + Bool(RollBall), "SoundCrackle=" + Bool(SoundCrackle), "WinSnowmen=" + Bool(WinSnowmen), "Yeti=" + Bool(Yeti), "YetiWhen=" + YetiWhen, "WinSnowmenMax=" + WinSnowmenMax, "CharWhen=" + CharWhen, "SnowBattery=" + SnowBattery, "CursorEffect=" + CursorEffect, "LightsCable=" + LightsCable, "LightsDesign=" + LightsDesign, "LightsOpacity=" + LightsOpacity, "SnowAmount=" + SnowAmount, "SnowSize=" + SnowSize, "SnowSpeed=" + SnowSpeed, "SnowWind=" + SnowWind, "SnowRain=" + SnowRain, "VehicleSize=" + VehicleSize, "SoundVolume=" + SoundVolume, "SnowOnWindows=" + Bool(SnowOnWindows), "SnowPile=" + Bool(SnowPile), "SnowShovel=" + Bool(SnowShovel), "SnowVehicle=" + Bool(SnowVehicle), "LightsTop=" + Bool(LightsTop), "LightsBottom=" + Bool(LightsBottom), "SoundsOn=" + Bool(SoundsOn), "SoundHush=" + Bool(SoundHush), "SoundHum=" + Bool(SoundHum), "SoundChime=" + Bool(SoundChime), "SoundCrunch=" + Bool(SoundCrunch), "SnowPauseBattery=" + Bool(SnowPauseBattery), "SnowPauseFullscreen=" + Bool(SnowPauseFullscreen), "VehicleStyle=" + VehicleStyle, "VehicleWhen=" + VehicleWhen, "LightsPattern=" + LightsPattern, "LightsColours=" + LightsColours, "SnowHotkeyMods=" + SnowHotkeyMods, "SnowHotkeyKey=" + SnowHotkeyKey, "SceneWeather=" + Bool(SceneWeather), "RealMoon=" + Bool(RealMoon), "GentleStart=" + Bool(GentleStart), "PlayHover=" + PlayHover, "TrailStyle=" + TrailStyle, "TrailLength=" + TrailLength, "PlayFireflies=" + Bool(PlayFireflies), "PlayStars=" + Bool(PlayStars), "PlayCat=" + Bool(PlayCat), "PlayWater=" + Bool(PlayWater), "PlayGrassSnow=" + Bool(PlayGrassSnow), "PlayBirds=" + Bool(PlayBirds), "PlayLamps=" + Bool(PlayLamps), "PlayMeteorHold=" + Bool(PlayMeteorHold), "PlayMoon=" + Bool(PlayMoon), "PlayTrain=" + Bool(PlayTrain), "PlayCatMug=" + Bool(PlayCatMug), "PlayCatch=" + Bool(PlayCatch), "PlayDraw=" + Bool(PlayDraw), "PlayWeather=" + Bool(PlayWeather), "PlaySurprises=" + Bool(PlaySurprises),
                     "TrainEvery=" + TrainEvery, "RoomView=" + RoomView, "TimeOfDay=" + TimeOfDay,
                     "WallClickStars=" + Bool(WallClickStars), "WallClickLights=" + Bool(WallClickLights), "WallClickWater=" + Bool(WallClickWater), "WallMouseShift=" + Bool(WallParallax), "CenterTaskbar=" + Bool(CenterTaskbar), "TaskbarStyle=" + TaskbarStyle, "TaskbarMaximized=" + TaskbarMaximized, "RightEdge=" + RightEdge,
                     "Lat=" + (double.IsNaN(Lat) ? "" : Lat.ToString(inv)), "Lon=" + (double.IsNaN(Lon) ? "" : Lon.ToString(inv))
@@ -533,6 +630,7 @@ namespace NightfallMoonClock
         static readonly Color FactColor = Color.FromArgb(205, 150, 134, 166);
         static readonly Color SoftColor = Color.FromArgb(255, 167, 150, 181);
 
+        public static SnowControl Snow;
         public ClockWindow()
         {
             FormBorderStyle = FormBorderStyle.None;
@@ -655,6 +753,32 @@ namespace NightfallMoonClock
             menu.Items.Add(new ToolStripMenuItem("Show the night sky now", null, delegate { SkyManager.Start(settings); }));
             menu.Items.Add(wallItem);
             menu.Items.Add(new ToolStripMenuItem("Save the scene as a picture", null, delegate { SceneExport.SaveAsync(settings, LiveWallpaper.CurrentKey(settings)); }));
+            snowItem = new ToolStripMenuItem("Let it snow", null, delegate { SnowManager.Toggle(settings); });
+            menu.Items.Add(snowItem);
+            menu.Items.Add(new ToolStripMenuItem("Snow controls…", null, delegate { SnowPanel.ShowPanel(); }));
+            ToolStripMenuItem rainItem = new ToolStripMenuItem("Let it rain", null, delegate { SnowManager.ToggleRain(settings); });
+            ToolStripMenuItem fliesItem = new ToolStripMenuItem("Fireflies", null, delegate { SnowManager.ToggleFireflies(settings); });
+            ToolStripMenuItem adventItem = new ToolStripMenuItem("Today's advent door", null, delegate { int d = Advent.Day; if (d > 0) Advent.Open(settings, d, new Point(-1, -1)); SnowManager.Settings(settings); });
+            ToolStripMenuItem adventPast = new ToolStripMenuItem("Advent calendar");
+            ToolStripMenuItem placeItem = new ToolStripMenuItem("Place a snow cannon");
+            placeItem.DropDownItems.Add(new ToolStripMenuItem("Igloo turret (steady shots)", null, delegate { SnowManager.PlaceCannon(settings, "turret"); }));
+            placeItem.DropDownItems.Add(new ToolStripMenuItem("Snowball blaster (quick bursts, shorter range)", null, delegate { SnowManager.PlaceCannon(settings, "blaster"); }));
+            placeItem.DropDownItems.Add(new ToolStripMenuItem("Snow mortar (slow, long range, splashes)", null, delegate { SnowManager.PlaceCannon(settings, "mortar"); }));
+            ToolStripMenuItem removeItem = new ToolStripMenuItem("Remove cannons", null, delegate { SnowManager.RemoveCannons(settings); });
+            menu.Items.Add(placeItem); menu.Items.Add(removeItem);   // (waves of snowmen are gone from the desktop)
+            menu.Opening += delegate { bool any = !string.IsNullOrEmpty(settings.CannonSpots); removeItem.Visible = any; placeItem.Text = any && settings.CannonSpots.Split(';').Length >= 3 ? "Move a snow cannon" : "Place a snow cannon"; };
+            menu.Items.Add(rainItem); menu.Items.Add(fliesItem); menu.Items.Add(adventItem); menu.Items.Add(adventPast);
+            menu.Opening += delegate
+            {
+                rainItem.Checked = SnowManager.RainOn; fliesItem.Checked = SnowManager.FirefliesOn;
+                int today = Advent.Day; bool dec = settings.Advent && today > 0;
+                adventItem.Visible = dec; adventPast.Visible = dec && today > 1;
+                if (dec) adventItem.Text = "Today's advent door (" + today + ")" + (Advent.IsOpen(settings, today) ? "" : "  ✦");
+                adventPast.DropDownItems.Clear();
+                for (int d2 = 1; d2 < today; d2++) { int day = d2; adventPast.DropDownItems.Add(new ToolStripMenuItem("December " + day + (Advent.IsOpen(settings, day) ? "  ✓" : ""), null, delegate { Advent.Open(settings, day, new Point(-1, -1)); })); }
+            };
+            SnowManager.Changed += delegate { if (snowItem != null) snowItem.Checked = SnowManager.On; };
+            HandleCreated += delegate { if (Snow == null) Snow = new SnowControl(delegate { return settings; }); SnowManager.Ensure(settings); };   // a chosen cursor trail runs from the start
             menu.Items.Add(lockItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem("Settings...", null, delegate { OpenAwaySettings(); }));
@@ -693,6 +817,7 @@ namespace NightfallMoonClock
             return parent;
         }
 
+        ToolStripMenuItem snowItem;
         void SyncMenu()
         {
             lockItem.Checked = settings.Locked;

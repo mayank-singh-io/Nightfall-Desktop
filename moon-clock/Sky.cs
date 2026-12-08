@@ -196,7 +196,7 @@ namespace NightfallMoonClock
             if (!force)
             {
                 if ((DateTime.Now - fetched).TotalMinutes < 60) return;
-                if (!SkyManager.Active && !LiveWallpaper.AnyShowing) return;
+                if (!SkyManager.Active && !LiveWallpaper.AnyShowing && !SnowManager.WantsWeather) return;   // automatic rain also needs to know
                 if (NetCost.Metered() || NetCost.BatterySaver()) return;
             }
             fetched = DateTime.Now;
@@ -3215,6 +3215,7 @@ namespace NightfallMoonClock
             }
         }
 
+
         void DrawTextLayers(Graphics g, double t)
         {
             if (IsPrimary && textLayer != null) g.DrawImageUnscaled(textLayer, 0, 0);
@@ -3329,6 +3330,21 @@ namespace NightfallMoonClock
 
     class AwaySettingsForm : Form
     {
+        // options for things no longer on the desktop are hidden (their saved values are kept, untouched)
+        static readonly string[] GoneOptions = { "A snowman", "A fox", "A fawn", "A penguin", "They appear", "Gingerbread men parachute", "A giant snowball rolled", "At night (9 pm to 6 am) they stop and gather", "A snowball fight starts on its own", "Capture the flag", "Medics heal", "Power-up crystals", "A sled and a snowmobile", "A knight hero", "Cannons per side", "Catapults per side", "Soldiers per side", "Left alone, they build igloos", "Building pace", "A penguin goes ice fishing", "Waves of snowmen", "Campfire crackle" };
+        static void HideGone(Control section) { HideGone(section, section); }
+        static void HideGone(Control c0, Control section)
+        {
+            foreach (Control c in c0.Controls)
+            {
+                string txt = c.Text ?? "";
+                bool gone = false; foreach (string g in GoneOptions) if (txt.StartsWith(g)) gone = true;
+                if (gone && c is CheckBox) c.Visible = false;
+                else if (gone && c is Label && c.Parent != null && c.Parent != section) c.Parent.Visible = false;   // a labelled row: hide the whole row
+                else HideGone(c, section);
+            }
+        }
+
         readonly Settings settings;
         readonly Action onChange;
         NumericUpDown iconsMin, skyMin;
@@ -3340,6 +3356,13 @@ namespace NightfallMoonClock
         CheckBox gentleBox, sceneWeatherBox, realMoonBox, fDiwali, fHoli, fNewYear, fBirthday, musicBox;
         ComboBox birthMonthBox, birthDayBox, monitorsBox;
         ComboBox trainBox, roomBox, timeBox;
+        TrackBar snAmount, snSize, snSpeed, snWind, snRain, snVehicleSize, snVolume;
+        CheckBox snWindows, snPile, snShovel, snVehicle, snSounds, snHush, snHum, snChime, snCrunch, snBattery, snFull;
+        ComboBox snStyle, snWhen, snMods, snKey, snCursor;
+        CheckBox f2Fish, f2Td, f2Yeti, f2Castles, f3Battle; ComboBox f2Pace; TrackBar f3Size;
+        CheckBox fnCamps, fnGinger, fnDragon, fnFire, fnForts, fnRoll, fnCrackle; ComboBox fnArt, fnRoar, fnAim;
+        CheckBox snBuild, snIcicles, snFrost, snFrostScreen, snAdvent, rnAuto, rnDrops, rnScreen, ffAuto;
+        CheckBox snBalls, snFling, snBlizzard, chSnowman, chFox, chDeer, chPenguin, snTiny, snYeti; ComboBox chWhen, snBatteryMode, snYetiWhen; TrackBar snTinyMax;
         NumericUpDown wallBelow;
         CheckBox h24Box, playingLineBox, bigMoonBox, tonightBox, alignBox, startupBox, centerBox;
         ComboBox lookBox, lookMaxBox;
@@ -3527,6 +3550,141 @@ namespace NightfallMoonClock
             col.Controls.Add(bday);
 
             // ---------------- Weather tab
+            // ---------------- Snow tab: snow on the desktop, the bank, the vehicle, lights and sounds
+            FlowLayoutPanel snowPage = NewPage("Snow");
+            FlowLayoutPanel subBar = new FlowLayoutPanel(); subBar.AutoSize = true; subBar.WrapContents = false; subBar.Margin = new Padding(0, 2, 0, 8);
+            FlowLayoutPanel secSnow = SubSection(), secChars = SubSection(), secBattles = SubSection(), secExtras = SubSection();
+            Load += delegate { HideGone(secSnow); HideGone(secChars); HideGone(secBattles); HideGone(secExtras); };   // once the tabs are filled in
+            FlowLayoutPanel[] secs = { secSnow, secChars, secBattles, secExtras }; string[] secNames = { "Snow", "Characters", "Battles", "Extras" };
+            List<Button> subButtons = new List<Button>();
+            for (int si = 0; si < secs.Length; si++)
+            {
+                int idx = si; Button sb = new Button(); sb.Text = secNames[si]; sb.AutoSize = true; sb.FlatStyle = FlatStyle.Flat; sb.FlatAppearance.BorderColor = Color.FromArgb(90, 76, 120);
+                sb.ForeColor = ForeColor; sb.BackColor = si == 0 ? Color.FromArgb(70, 56, 96) : BackColor; sb.Margin = new Padding(0, 0, 6, 0);
+                sb.Click += delegate { for (int q = 0; q < secs.Length; q++) { secs[q].Visible = q == idx; subButtons[q].BackColor = q == idx ? Color.FromArgb(70, 56, 96) : BackColor; } };
+                subButtons.Add(sb); subBar.Controls.Add(sb);
+            }
+            snowPage.Controls.Add(subBar); foreach (FlowLayoutPanel sp in secs) snowPage.Controls.Add(sp);
+            for (int q = 1; q < secs.Length; q++) secs[q].Visible = false;
+            col = secSnow;
+            col.Controls.Add(Hint("Turn the snow on from the tray menu (Let it snow) or with your shortcut. It never starts by itself."));
+            snMods = Combo(new string[] { "Ctrl + Alt", "Ctrl + Shift", "Win + Alt", "Alt + Shift", "No shortcut" }, new string[] { "ctrl+alt", "ctrl+shift", "win+alt", "alt+shift", "off" }, s.SnowHotkeyMods);
+            List<string> keyNames = new List<string>(); for (char ch = 'A'; ch <= 'Z'; ch++) keyNames.Add(ch.ToString()); for (int fk = 1; fk <= 12; fk++) keyNames.Add("F" + fk);
+            snKey = Combo(keyNames.ToArray(), keyNames.ToArray(), s.SnowHotkeyKey); snKey.Width = 70;
+            FlowLayoutPanel hk = new FlowLayoutPanel(); hk.AutoSize = true; hk.WrapContents = false; hk.Margin = new Padding(0);
+            hk.Controls.Add(Row("Keyboard shortcut", snMods, "")); snKey.Margin = new Padding(6, 6, 0, 0); hk.Controls.Add(snKey);
+            col.Controls.Add(hk);
+            snSummon = Check("Summon hotkeys (Ctrl+Alt): Y Yeti, D dragon, G golem and queen, F dragon duel, B brawl", s.SummonKeys); col.Controls.Add(snSummon);
+            col = secExtras;
+            col.Controls.Add(Heading("Cursor trail"));
+            snCursor = Combo(new string[] { "None", "Snow", "Bubbles", "Embers" }, new string[] { "none", "snow", "bubbles", "embers" }, s.CursorEffect);
+            col.Controls.Add(Row("Behind the pointer", snCursor, ""));
+            col.Controls.Add(Hint("Works whether or not it's snowing."));
+            col = secSnow;
+            col.Controls.Add(Heading("Snowfall"));
+            snAmount = Slider(0, 100, s.SnowAmount); col.Controls.Add(SliderRow("Amount", snAmount, ""));
+            snSize = Slider(0, 100, s.SnowSize); col.Controls.Add(SliderRow("Flake size", snSize, ""));
+            snSpeed = Slider(0, 100, s.SnowSpeed); col.Controls.Add(SliderRow("Speed", snSpeed, ""));
+            snWind = Slider(-100, 100, s.SnowWind); col.Controls.Add(SliderRow("Wind", snWind, "left ↔ right"));
+            snRain = Slider(0, 100, s.SnowRain); col.Controls.Add(SliderRow("Snow or rain", snRain, "snow ↔ rain"));
+            snWindows = Check("Snow settles on top of windows", s.SnowOnWindows); snPile = Check("Snow piles up at the bottom", s.SnowPile);
+            snShovel = Check("Shovel it with the mouse (hold the left button)", s.SnowShovel);
+            col.Controls.Add(TwoCols(snWindows, snPile)); col.Controls.Add(snShovel);
+            snBalls = Check("Snowballs: hold still on the snow to roll one, then drag and let go to throw", s.SnowBalls); col.Controls.Add(snBalls);
+            snFling = Check("Shake a window and its snow flies off", s.SnowFling); snBlizzard = Check("Shake the mouse for a blizzard", s.SnowBlizzard);
+            col.Controls.Add(TwoCols(snFling, snBlizzard));
+            snBuild = Check("Build your own snowman: let go of a snowball gently to set it down, then stack three", s.SnowBuild); col.Controls.Add(snBuild);
+            snIcicles = Check("Icicles on still windows (click to snap)", s.Icicles); snFrost = Check("Frost on windows you're not using", s.FrostWin);
+            col.Controls.Add(TwoCols(snIcicles, snFrost));
+            snFrostScreen = Check("A faint frost in the corners of the screen", s.FrostScreen); col.Controls.Add(snFrostScreen);
+            snAdvent = Check("Advent calendar in December: a door on the snowbank each day, and in the tray menu", s.Advent); col.Controls.Add(snAdvent);
+            col.Controls.Add(Heading("Clearing vehicle"));
+            snVehicle = Check("A vehicle comes by and clears the bank", s.SnowVehicle); col.Controls.Add(snVehicle);
+            snStyle = Combo(new string[] { "Detailed, bright", "Detailed, night tones", "Soft silhouette" }, new string[] { "bright", "night", "silhouette" }, s.VehicleStyle);
+            col.Controls.Add(Row("Style", snStyle, ""));
+            snVehicleSize = Slider(0, 100, s.VehicleSize); col.Controls.Add(SliderRow("Size", snVehicleSize, "small ↔ big"));
+            snWhen = Combo(new string[] { "When the snow gets deep", "Every few minutes" }, new string[] { "deep", "often" }, s.VehicleWhen);
+            col.Controls.Add(Row("Comes by", snWhen, ""));
+            col.Controls.Add(Hint("A truck, a tractor and a snowcat take turns. The style and size also apply to the characters."));
+            col = secChars;
+            col.Controls.Add(Heading("Characters"));
+            chSnowman = Check("A snowman", s.CharSnowman); chFox = Check("A fox", s.CharFox); chDeer = Check("A fawn", s.CharDeer); chPenguin = Check("A penguin", s.CharPenguin);
+            col.Controls.Add(TwoCols(chSnowman, chFox, chDeer, chPenguin));
+            chWhen = Combo(new string[] { "Rarely (every 10 to 20 minutes)", "Now and then (every few minutes)", "Often (every minute or two)" }, new string[] { "rare", "sometimes", "often" }, s.CharWhen);
+            col.Controls.Add(Row("They appear", chWhen, ""));
+            snTiny = Check("Tiny snowmen on top of windows (they build themselves and have snowball fights)", s.WinSnowmen); col.Controls.Add(snTiny);
+            snTinyMax = Slider(1, 6, s.WinSnowmenMax); col.Controls.Add(SliderRow("How many", snTinyMax, "1 ↔ 6 at a time"));
+            fnCamps = Check("Rival camps build catapults and fire across the gap", s.Camps); fnGinger = Check("Gingerbread men parachute in to duel them", s.Ginger);
+            col.Controls.Add(TwoCols(fnCamps, fnGinger));
+            fnDragon = Check("A frost dragon flies by", s.Dragon); fnRoll = Check("A giant snowball rolled along the taskbar", s.RollBall);
+            col.Controls.Add(TwoCols(fnDragon, fnRoll));
+            fnFire = Check("At night (9 pm to 6 am) they stop and gather round a campfire", s.Campfire); col.Controls.Add(fnFire);
+            fnArt = Combo(new string[] { "Cute and rounded", "Pixel art" }, new string[] { "cute", "pixel" }, s.ArtStyle); col.Controls.Add(Row("Character style", fnArt, ""));
+            f3Size = Slider(0, 100, s.CharSize); col.Controls.Add(SliderRow("Character size", f3Size, "small ↔ big"));
+            f3Battle = Check("A snowball fight starts on its own when I show the desktop (Win+D)", s.BattleAuto); col.Controls.Add(f3Battle);
+            f9Flag = Check("Capture the flag: first team to 3 captures wins", s.CaptureFlag); col.Controls.Add(f9Flag);
+            f9Medic = Check("Medics heal and repairers fix forts, cannons and catapults", s.BattleMedics); col.Controls.Add(f9Medic);
+            f10Pu = Check("Power-up crystals drift down during battles", s.PowerUps); f10Ride = Check("A sled and a snowmobile to ride (E while you control someone)", s.Rides);
+            f10Hero = Check("A knight hero on each team who levels up", s.Heroes); f10Boss = Check("Boss duels: the ice golem against the snow queen", s.Bosses);
+            col.Controls.Add(f10Pu); col.Controls.Add(f10Ride); col.Controls.Add(f10Hero); col.Controls.Add(f10Boss);
+            f18Rune = Check("Draw a rune to summon: hold Ctrl+Shift and draw a circle (golem and queen), a zigzag (the dragons), a peak (the Yeti) or a square (the four-way brawl)", s.RuneSummon); col.Controls.Add(f18Rune);
+            f11Can = Combo(new string[] { "None", "1", "2", "3", "4" }, new string[] { "0", "1", "2", "3", "4" }, s.MaxCannons.ToString()); f11Can.Width = 90;
+            f11Cat = Combo(new string[] { "None", "1", "2" }, new string[] { "0", "1", "2" }, s.MaxCatapults.ToString()); f11Cat.Width = 90;
+            f11Sol = Combo(new string[] { "2", "3", "4", "6", "8" }, new string[] { "2", "3", "4", "6", "8" }, s.SoldiersPerSide.ToString()); f11Sol.Width = 90;
+            col.Controls.Add(Row("Cannons per side", f11Can, "")); col.Controls.Add(Row("Catapults per side", f11Cat, "")); col.Controls.Add(Row("Soldiers per side", f11Sol, ""));
+            col.Controls.Add(Hint("Open Snow controls from the tray to summon the Yeti, the frost dragon, a duel or a four-way brawl."));
+            snYeti = Check("The Yeti climbs up from behind the taskbar and stomps on your active window", s.Yeti); col.Controls.Add(snYeti);
+            fnRoar = Combo(new string[] { "Really shakes nearby windows", "Only looks like it" }, new string[] { "real", "look" }, s.RoarMode); col.Controls.Add(Row("When he roars", fnRoar, ""));
+            fnAim = Combo(new string[] { "Alt", "Ctrl", "Shift", "Off" }, new string[] { "alt", "ctrl", "shift", "off" }, s.AimKey); col.Controls.Add(Row("Throw snowballs: hold", fnAim, "and click"));
+            col.Controls.Add(Hint("While you hold it, your clicks throw snowballs instead of reaching your apps."));
+            fnForts = Check("They build forts and duck when you take aim", s.Forts); col.Controls.Add(fnForts);
+            f2Castles = Check("Left alone, they build igloos, watchtowers and castles", s.Castles); col.Controls.Add(f2Castles);
+            f2Pace = Combo(new string[] { "Quick (igloo in 5 minutes, castle in 30)", "Slow (igloo in 20 minutes, castle in 2 hours)" }, new string[] { "quick", "slow" }, s.CastlePace); col.Controls.Add(Row("Building pace", f2Pace, ""));
+            f2Fish = Check("A penguin goes ice fishing on top of your browser", s.PenguinFish); col.Controls.Add(f2Fish);
+            col = secBattles;
+            col.Controls.Add(Heading("Snow cannons"));
+            col.Controls.Add(Hint("Place up to 3 on the taskbar from the tray menu (Place a snow cannon): an igloo turret, a snowball blaster or a snow mortar. They help fight the Yeti."));
+            f2Td = Check("Waves of snowmen now and then", s.TdAuto); f2Yeti = Check("Cannons help fight the Yeti", s.CannonYeti);
+            col.Controls.Add(TwoCols(f2Td, f2Yeti));
+            snYetiWhen = Combo(new string[] { "Rarely (every 10 to 20 minutes)", "Now and then (every few minutes)", "Often (every minute or two)" }, new string[] { "rare", "sometimes", "often" }, s.YetiWhen);
+            col.Controls.Add(Row("The Yeti comes", snYetiWhen, ""));
+            col = secExtras;
+            col.Controls.Add(Heading("Sounds"));
+            snSounds = Check("Play soft sounds", s.SoundsOn); col.Controls.Add(snSounds);
+            snHush = Check("Snowfall hush", s.SoundHush); snHum = Check("The vehicle's hum", s.SoundHum); snChime = Check("Chime when you snap an icicle", s.SoundChime); snCrunch = Check("Crunch when you shovel", s.SoundCrunch); fnCrackle = Check("Campfire crackle", s.SoundCrackle);
+            col.Controls.Add(TwoCols(snHush, snHum, snChime, snCrunch, fnCrackle));
+            snVolume = Slider(0, 100, s.SoundVolume); col.Controls.Add(SliderRow("Volume", snVolume, ""));
+            sndBattle = Check("Battle sounds: throws, splats, cannons, dragons and bosses (soft)", s.SoundBattle); col.Controls.Add(sndBattle);
+            col.Controls.Add(Heading("Rain and fireflies"));
+            col.Controls.Add(Hint("Turn them on from the tray menu (Let it rain, Fireflies), or let them come by themselves."));
+            rnAuto = Check("Rain on my windows when it's really raining where I live", s.RainAuto); col.Controls.Add(rnAuto);
+            rnDrops = Check("Raindrops near the edges of windows I'm not using", s.RainDrops); rnScreen = Check("A few faint drops across the whole screen", s.RainScreen);
+            col.Controls.Add(TwoCols(rnDrops, rnScreen));
+            ffAuto = Check("Fireflies on summer evenings (sunset to midnight)", s.FirefliesAuto); col.Controls.Add(ffAuto);
+            col.Controls.Add(Heading("Pause"));
+            snFps = Combo(new string[] { "Smooth (20 frames a second)", "Balanced (15, lighter on laptops)", "Light (10, lightest)" }, new string[] { "20", "15", "10" }, s.SnowFps.ToString()); snFps.Width = 300;
+            col.Controls.Add(Row("Smoothness", snFps, ""));
+            snEco = Check("Draw fewer frames when little is happening (uses less power)", s.SnowEco); col.Controls.Add(snEco);
+            snBatteryMode = Combo(new string[] { "Pause", "Keep snowing, lighter", "Keep snowing as usual" }, new string[] { "pause", "lighter", "normal" }, s.SnowBattery);
+            col.Controls.Add(Row("On battery", snBatteryMode, ""));
+            snBattery = Check("", s.SnowPauseBattery); snBattery.Visible = false;   // kept for older settings
+            snFull = Check("During full-screen apps and games", s.SnowPauseFullscreen); col.Controls.Add(snFull);
+
+            // the battle settings move from Characters to Battles, ahead of the cannons
+            List<Control> cannonPart = new List<Control>(); foreach (Control c in secBattles.Controls) cannonPart.Add(c);
+            secBattles.Controls.Clear(); secBattles.Controls.Add(Heading("Battles"));
+            Control holdHint = null; foreach (Control c in secChars.Controls) if (c is Label && c.Text.StartsWith("While you hold it")) holdHint = c;
+            Control yetiRow = null;
+            foreach (Control c in cannonPart) if (ContainsControl(c, snYetiWhen)) { yetiRow = c; cannonPart.Remove(c); break; }   // "The Yeti comes" belongs next to the Yeti
+            foreach (Control c in new Control[] { fnCamps, fnDragon, f3Battle, f9Flag, f9Medic, f10Pu, f10Ride, f10Hero, f10Boss, f11Can, f11Cat, f11Sol, snYeti, snYetiWhen, fnRoar, fnAim, holdHint, fnForts, f2Castles, f2Pace })
+            {
+                if (c == null) continue;
+                if (c == snYetiWhen) { if (yetiRow != null) secBattles.Controls.Add(yetiRow); else if (!MoveTopAny(c, secBattles)) MoveTop(c, secChars, secBattles); continue; }
+                if (!MoveTopAny(c, secBattles)) MoveTop(c, secChars, secBattles);
+            }
+            foreach (Control c in cannonPart) secBattles.Controls.Add(c);
+            foreach (ComboBox cb in new ComboBox[] { chWhen, snYetiWhen, f2Pace, fnRoar }) cb.Width = 300;
+
             col = NewPage("Weather");
             col.Controls.Add(Heading("Weather"));
             weatherBox = new ComboBox();
@@ -3766,7 +3924,31 @@ namespace NightfallMoonClock
             settings.SkyParallax = parallaxBox.Checked;
             settings.SkyConstellations = constBox.Checked;
             settings.SkyHourly = hourlyBox.Checked;
+            settings.SnowAmount = snAmount.Value; settings.SnowSize = snSize.Value; settings.SnowSpeed = snSpeed.Value; settings.SnowWind = snWind.Value; settings.SnowRain = snRain.Value;
+            settings.SnowOnWindows = snWindows.Checked; settings.SnowPile = snPile.Checked; settings.SnowShovel = snShovel.Checked; settings.SnowVehicle = snVehicle.Checked;
+            settings.VehicleStyle = (string)((object[])snStyle.Tag)[snStyle.SelectedIndex]; settings.VehicleSize = snVehicleSize.Value; settings.VehicleWhen = (string)((object[])snWhen.Tag)[snWhen.SelectedIndex];
+            settings.SoundsOn = snSounds.Checked; settings.SoundHush = snHush.Checked; settings.SoundHum = snHum.Checked; settings.SoundChime = snChime.Checked; settings.SoundCrunch = snCrunch.Checked; settings.SoundVolume = snVolume.Value;
+            settings.SnowBattery = (string)((object[])snBatteryMode.Tag)[snBatteryMode.SelectedIndex]; settings.SnowPauseBattery = settings.SnowBattery == "pause"; settings.SnowPauseFullscreen = snFull.Checked;
+            settings.SnowBalls = snBalls.Checked; settings.SnowFling = snFling.Checked; settings.SnowBlizzard = snBlizzard.Checked;
+            settings.CharSnowman = chSnowman.Checked; settings.CharFox = chFox.Checked; settings.CharDeer = chDeer.Checked; settings.CharPenguin = chPenguin.Checked;
+            settings.CharWhen = (string)((object[])chWhen.Tag)[chWhen.SelectedIndex];
+            settings.SnowBuild = snBuild.Checked; settings.Icicles = snIcicles.Checked; settings.FrostWin = snFrost.Checked; settings.FrostScreen = snFrostScreen.Checked; settings.Advent = snAdvent.Checked;
+            settings.RainAuto = rnAuto.Checked; settings.RainDrops = rnDrops.Checked; settings.RainScreen = rnScreen.Checked; settings.FirefliesAuto = ffAuto.Checked;
+            settings.SnowFps = int.Parse((string)((object[])snFps.Tag)[snFps.SelectedIndex]); settings.SnowEco = snEco.Checked; settings.SummonKeys = snSummon.Checked;
+            settings.CaptureFlag = f9Flag.Checked; settings.BattleMedics = f9Medic.Checked; settings.PowerUps = f10Pu.Checked; settings.Rides = f10Ride.Checked; settings.Heroes = f10Hero.Checked; settings.Bosses = f10Boss.Checked; settings.SoundBattle = sndBattle.Checked;
+            settings.RuneSummon = f18Rune.Checked;
+            settings.MaxCannons = int.Parse((string)((object[])f11Can.Tag)[f11Can.SelectedIndex]); settings.MaxCatapults = int.Parse((string)((object[])f11Cat.Tag)[f11Cat.SelectedIndex]); settings.SoldiersPerSide = int.Parse((string)((object[])f11Sol.Tag)[f11Sol.SelectedIndex]);
+            settings.CharSize = f3Size.Value; settings.BattleAuto = f3Battle.Checked;
+            settings.PenguinFish = f2Fish.Checked; settings.TdAuto = f2Td.Checked; settings.CannonYeti = f2Yeti.Checked; settings.Castles = f2Castles.Checked; settings.CastlePace = (string)((object[])f2Pace.Tag)[f2Pace.SelectedIndex];
+            settings.Camps = fnCamps.Checked; settings.Ginger = fnGinger.Checked; settings.Dragon = fnDragon.Checked; settings.RollBall = fnRoll.Checked; settings.Campfire = fnFire.Checked; settings.Forts = fnForts.Checked; settings.SoundCrackle = fnCrackle.Checked;
+            settings.ArtStyle = (string)((object[])fnArt.Tag)[fnArt.SelectedIndex]; settings.RoarMode = (string)((object[])fnRoar.Tag)[fnRoar.SelectedIndex]; settings.AimKey = (string)((object[])fnAim.Tag)[fnAim.SelectedIndex];
+            settings.WinSnowmen = snTiny.Checked; settings.WinSnowmenMax = snTinyMax.Value; settings.Yeti = snYeti.Checked; settings.YetiWhen = (string)((object[])snYetiWhen.Tag)[snYetiWhen.SelectedIndex];
+            settings.CursorEffect = (string)((object[])snCursor.Tag)[snCursor.SelectedIndex];
+            settings.SnowHotkeyMods = (string)((object[])snMods.Tag)[snMods.SelectedIndex]; settings.SnowHotkeyKey = (string)((object[])snKey.Tag)[snKey.SelectedIndex];
             settings.Save();
+            SnowManager.Settings(settings);
+            if (ClockWindow.Snow != null && !ClockWindow.Snow.Register() && settings.SnowHotkeyMods != "off")
+                MessageBox.Show(this, "That keyboard shortcut is already used by another app. Pick a different one.", "Nightfall", MessageBoxButtons.OK, MessageBoxIcon.Information);
             WeatherService.Refresh(settings, false);
             LiveWallpaper.Apply(settings);
             if (onChange != null) onChange();
@@ -3795,6 +3977,30 @@ namespace NightfallMoonClock
             c.Text = text; c.Checked = on; c.AutoSize = true;
             return c;
         }
+        CheckBox snEco, snSummon, f9Flag, f9Medic, f10Pu, f10Ride, f10Hero, f10Boss, sndBattle; ComboBox snFps, f11Can, f11Cat, f11Sol; CheckBox f18Rune;
+        FlowLayoutPanel SubSection() { FlowLayoutPanel p = new FlowLayoutPanel(); p.FlowDirection = FlowDirection.TopDown; p.WrapContents = false; p.AutoSize = true; p.Margin = new Padding(0); return p; }
+        static bool ContainsControl(Control parent, Control c) { for (Control p = c; p != null; p = p.Parent) if (p == parent) return true; return false; }
+        static bool MoveTopAny(Control c, FlowLayoutPanel to)   // a control already in "to": move its row to the end, keeping the order
+        { Control top = c; while (top.Parent != null && top.Parent != to) top = top.Parent; if (top.Parent != to) return false; to.Controls.Remove(top); to.Controls.Add(top); return true; }
+        static void MoveTop(Control c, FlowLayoutPanel from, FlowLayoutPanel to) { Control top = c; while (top.Parent != null && top.Parent != from) top = top.Parent; if (top.Parent == from) to.Controls.Add(top); }
+
+        TrackBar Slider(int min, int max, int value)
+        {
+            TrackBar tb = new TrackBar(); tb.AutoSize = false; tb.Minimum = min; tb.Maximum = max; tb.Value = Math.Max(min, Math.Min(max, value));
+            tb.TickStyle = TickStyle.None; tb.Width = 230; tb.Height = 26; tb.BackColor = BackColor; tb.SmallChange = 5; tb.LargeChange = 10;
+            return tb;
+        }
+
+        // a slider row: a fixed-width label so every slider on the tab starts at the same place
+        Control SliderRow(string label, TrackBar tb, string unit)
+        {
+            FlowLayoutPanel row = new FlowLayoutPanel(); row.AutoSize = true; row.WrapContents = false; row.Margin = new Padding(0, 0, 0, 0);
+            Label l = new Label(); l.Text = label; l.AutoSize = false; l.Width = 120; l.Height = 26; l.TextAlign = ContentAlignment.MiddleLeft; l.ForeColor = ForeColor; l.Margin = new Padding(3, 2, 0, 0);
+            row.Controls.Add(l); tb.Margin = new Padding(0, 2, 6, 0); row.Controls.Add(tb);
+            if (!string.IsNullOrEmpty(unit)) { Label u = new Label(); u.Text = unit; u.AutoSize = true; u.ForeColor = Color.FromArgb(170, 160, 190); u.Margin = new Padding(0, 7, 0, 0); row.Controls.Add(u); }
+            return row;
+        }
+
         ComboBox Combo(string[] labels, string[] values, string current)
         {
             ComboBox c = new ComboBox();
