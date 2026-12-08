@@ -2,7 +2,7 @@
 
 **See it live:** https://mayank-singh-io.github.io/Nightfall-Desktop/
 
-A calm, Mac-inspired night-sky setup for Windows 10: a desktop clock with tonight's real moon, a full-screen sky that appears when you step away, and a matching new tab page and browser theme. Everything is lightweight, needs nothing extra installed, and can be turned off or undone.
+A calm, Mac-inspired night-sky setup for Windows 10 and 11: a desktop clock with tonight's real moon, a full-screen sky that appears when you step away, and a matching new tab page and browser theme. Everything is lightweight, needs nothing extra installed, and can be turned off or undone.
 
 **Quick install** (open PowerShell and paste):
 
@@ -57,6 +57,7 @@ When you're idle, your desktop icons hide first, then a full-screen night sky fa
 - **Nature scenes:** a Porch in the Forest (lantern light, steam from your mug, fireflies), a Moonlit Meadow (tall grass swaying in the wind), Wide Falls (streams pouring over a mossy ledge into a pool), and a Mountain Lake at Dawn (mist drifting over the water). That makes **18 scenes**.
 
   ![Nature scenes](screenshots/scenes-v1.4.png)
+- **Desktop snow:** turn it on from the tray (**Let it snow**) or with your own keyboard shortcut; it hides while a window is maximized and stays behind your windows. Snow falls on the visible desktop, settles on top of your windows and slides off when you move them, and piles up at the bottom of the screen, where you can shovel it with the mouse. Now and then a truck, a tractor or a snowcat comes by to clear the bank. Sliders for amount, flake size, speed, wind and a snow-to-rain mix; optional soft sounds; every part can be switched off. Roll and throw snowballs at your windows (hold Alt and click), shake a window to fling its snow off, and shake the mouse for a blizzard. Tiny snowmen build camps on top of your windows, fire catapults across the gap and duck behind forts, until the Yeti climbs up from behind the taskbar. Every so often the frost dragon fights the ice wyrm, or the ice golem fights the snow queen. Place snow cannons (an igloo turret, a snowball blaster or a snow mortar) on the taskbar to help fight the Yeti. Cute, soft or pixel-art characters. Build your own snowman, snap icicles, wipe frost off your windows, and open an advent door each day in December. Out of season, monsoon rain beads on your windows when it rains where you live, and fireflies drift by on summer evenings. There are cursor trails too (snow, bubbles or embers).
 - **Special days:** lanterns and diyas on Diwali, colours on Holi, soft fireworks on New Year's Eve, and a little something on your birthday.
 - **More than one screen:** a different scene on each, and you can save any scene as a 4K picture.
 - **A real sky:** scenes follow the real weather where you are (rain, storms, snow, mist, clouds) and show tonight's real moon phase. When Windows starts, the night sky gently fades in.
@@ -97,9 +98,25 @@ Deep plum and lavender browser colors to match the new tab.
 ### Tweaks
 - Remove the shortcut arrows from desktop icons (with an undo)
 
+## Desktop snow
+
+Turn on the snow (tray menu → **Let it snow**, or **Ctrl+Alt+S**) and a quiet winter settles over your desktop: snow on your windows, little snowmen camped on top, a truck clearing the drifts, and the Yeti now and then. The weather follows your scene (drizzle by the water, rain in town, sand in the desert, leaves in the meadow, shooting stars in space).
+
+![A calm winter on the desktop](screenshots/snow-desktop.gif)
+
+Every so often a big duel breaks out (never between 9 pm and 6 am), or summon one from **Snow controls**, or **draw a rune**: hold **Ctrl+Shift** and draw a circle (the golem and the queen), a zigzag (the dragons), a peak (the Yeti) or a square (the four-way brawl). Click a fighter to take it over (A/D, Enter, 1–4, Q for its atmosphere move, R for its ultimate, F for its domain, C for its combo, Tab to switch sides). Fighters can open domains that turn the desktop into their realm, and two domains clash. Now and then the two duels collide into a four-way brawl, where everyone fights everyone and the last one standing wins. Every knockout ends with a short finisher. Each has huge ultimates too: a titan golem, a falling mountain, a gravity orb that gathers the ground into a giant falling sphere of rock, a glacier, a spectral dragon, a supernova, a comet dive, a lightning cage and a maelstrom. Duels bring their own weather, and each fighter has an atmosphere move that transforms the whole desktop for a few seconds (an ash storm, a heat wave, an eclipse, frozen time, a blue inferno, an aurora of fire, a tempest, a whiteout), and the Yeti has signature moves of his own: a belly slide, a snowball barrage and a roar that shakes the snow off every window.
+
+- **The frost dragon against the ice wyrm:** cobalt fire (blue flame, a fiery dive bomb, a tornado of blue fire, fire rain, a ring of flame) against the storm (snow lightning, a thundercloud that calls down bolts, chain lightning, ball lightning, a crackling lunge)
+
+![Dragon against wyrm](screenshots/snow-dragons.gif)
+
+- **The ice golem against the snow queen:** magma and stone (a lava-fissure slam, molten boulders, lava geysers, a meteor shower, a volcano finisher) against dark magic (obsidian shards, shadow ravens, a skull beam, an obsidian prison, a binding rune circle, a blink through violet smoke)
+
+![Golem against queen](screenshots/snow-boss.gif)
+
 ## Requirements
 
-- **Windows 10.** Everything works on any version; "what's playing" needs version 1809 or newer. Windows 11 isn't supported yet: its taskbar is built differently, so centering and transparency won't work there.
+- **Windows 10 or Windows 11.** On Windows 10 everything works ("what's playing" needs version 1809 or newer). On Windows 11 the taskbar options switch themselves off, because its taskbar works differently (it already centers icons); everything else works. Windows 11 24H2 rearranged the desktop behind the icons, and the live wallpaper now supports that new layout too. That support is new, so if the live wallpaper doesn't appear on 24H2, please open an issue.
 - **.NET Framework 4**, which comes with Windows 10, so there's nothing to install.
 - **Brave, Chrome, Edge, or another Chromium browser** for the new tab page and theme.
 - **Internet** only for weather, sunrise times, fonts, and site icons. Everything else works offline.
@@ -118,7 +135,7 @@ Nothing is changed silently, and everything can be undone.
 
 ## Install
 
-Requires Windows 10 and Brave (or another Chromium browser). Each part works on its own.
+Requires Windows 10 or 11 and Brave (or another Chromium browser). Each part works on its own.
 
 **One command:** open PowerShell and paste:
 

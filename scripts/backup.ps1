@@ -11,7 +11,7 @@ $mc = Find-Folder $Live.MoonClock 'MoonClock.cs'
 if ($mc) {
     $ok = Copy-Tree $mc (Join-Path $Repo 'moon-clock') @('*.cs', 'build.bat', 'moon.ico', 'moon.png', 'thoughts.txt', 'CREDITS.txt')
     $scenes = Join-Path $mc 'scenes'
-    if (Test-Path -LiteralPath $scenes) { $ok = (Copy-Tree $scenes (Join-Path $Repo 'moon-clock\scenes') @('*.png', '*.txt')) -and $ok }
+    if (Test-Path -LiteralPath $scenes) { $ok = (Copy-Tree $scenes (Join-Path $Repo 'moon-clock\scenes') @('*.png', '*.jpg', '*.txt')) -and $ok }
     Report 'Moon Clock' $ok
 } else { Say "  Moon Clock: not found under $($Live.MoonClock), skipped" Yellow }
 
